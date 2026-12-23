@@ -1,0 +1,43 @@
+{
+  "folds": [
+    {
+      "fold": 1,
+      "validation_seasons": "2003-2008",
+      "win_accuracy": 0.6245,
+      "spread_mae": 11.063,
+      "total_mae": 12.004
+    },
+    {
+      "fold": 2,
+      "validation_seasons": "2008-2013",
+      "win_accuracy": 0.6372,
+      "spread_mae": 11.339,
+      "total_mae": 11.476
+    },
+    {
+      "fold": 3,
+      "validation_seasons": "2013-2017",
+      "win_accuracy": 0.6177,
+      "spread_mae": 10.529,
+      "total_mae": 11.567
+    },
+    {
+      "fold": 4,
+      "validation_seasons": "2017-2022",
+      "win_accuracy": 0.6143,
+      "spread_mae": 10.514,
+      "total_mae": 11.344
+    },
+    {
+      "fold": 5,
+      "validation_seasons": "2022-2026",
+      "win_accuracy": 0.6287,
+      "spread_mae": 10.091,
+      "total_mae": 11.075
+    }
+  ],
+  "mean_win_accuracy": 0.6245,
+  "std_win_accuracy": 0.0081,
+  "mean_spread_mae": 10.707,
+  "mean_total_mae": 11.493
+}

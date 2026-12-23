@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NFL Predictor</title>
+  <link rel="stylesheet" href="css/style.css?v=76">
+</head>
+<body>
+
+<!-- Splash screen -->
+<div id="splash-overlay" class="splash-overlay">
+  <div class="splash-logo-wrap">
+    <svg class="splash-ball" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="50" cy="50" rx="42" ry="30" fill="#6B3A2A" stroke="#3D1F12" stroke-width="4"/>
+      <line x1="50" y1="20" x2="50" y2="80" stroke="white" stroke-width="3"/>
+      <line x1="30" y1="35" x2="70" y2="35" stroke="white" stroke-width="2"/>
+      <line x1="25" y1="50" x2="75" y2="50" stroke="white" stroke-width="2"/>
+      <line x1="30" y1="65" x2="70" y2="65" stroke="white" stroke-width="2"/>
+    </svg>
+    <div class="splash-title">NFL Predictor</div>
+    <div class="splash-tagline">AI-Powered NFL Intelligence</div>
+  </div>
+  <div class="splash-progress-wrap">
+    <div class="splash-progress-bar" id="splash-progress-bar"></div>
+  </div>
+</div>
+
+<!-- Auth gate: login / sign up -->
+<div id="auth-overlay" class="auth-overlay" style="display:none"></div>
+
+<div id="app">
+
+  <!-- ============================================================
+       SIDEBAR
+       ============================================================ -->
+  <nav id="sidebar">
+    <!-- Header -->
+    <div class="sidebar-header">
+      <svg class="sidebar-logo" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="50" cy="50" rx="42" ry="30" fill="#6B3A2A" stroke="#3D1F12" stroke-width="4"/>
+        <line x1="50" y1="20" x2="50" y2="80" stroke="white" stroke-width="3"/>
+        <line x1="30" y1="35" x2="70" y2="35" stroke="white" stroke-width="2"/>
+        <line x1="25" y1="50" x2="75" y2="50" stroke="white" stroke-width="2"/>
+        <line x1="30" y1="65" x2="70" y2="65" stroke="white" stroke-width="2"/>
+      </svg>
+      <span class="sidebar-title">NFL Predictor</span>
+      <button class="hamburger-btn" id="hamburger-btn" title="Toggle sidebar">☰</button>
+    </div>
+
+    <!-- Player profile: editable name + best-owned-badge flair -->
+    <div id="sidebar-profile" class="sidebar-profile">
+      <input id="sidebar-username-input" class="sidebar-username-input" type="text" placeholder="Your Name" maxlength="24" oninput="handleUserNameInput(this.value)">
+      <span id="sidebar-cosmetic-tags" class="sidebar-cosmetic-tags"></span>
+      <span id="sidebar-badge-flair" class="sidebar-badge-flair"></span>
+      <span id="sidebar-max-streak" class="sidebar-max-streak"></span>
+    </div>
+
+    <!-- Team card -->
+    <div id="sidebar-team-card" class="sidebar-team-card" style="display:none"></div>
+
+    <!-- Nav -->
+    <nav class="sidebar-nav">
+      <div class="nav-item active" data-page="dashboard">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg></span>
+        <span class="nav-label">Dashboard</span>
+      </div>
+      <div class="nav-item" data-page="picks">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6a1 1 0 0 1 1 1v1H8V4a1 1 0 0 1 1-1z"/><path d="M8 10l2 2 4-4"/><path d="M8 16h8"/></svg></span>
+        <span class="nav-label">Weekly Picks</span>
+      </div>
+      <div class="nav-item" data-page="season">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a2 2 0 0 0 2 4"/><path d="M17 5h3a2 2 0 0 1-2 4"/><path d="M12 14v4"/><path d="M9 21h6"/><path d="M9 18h6v3H9z"/></svg></span>
+        <span class="nav-label">Season Outlook</span>
+      </div>
+      <div class="nav-item" data-page="playoff">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6v5a3 3 0 0 1-6 0V6z"/><path d="M15 6h6v5a3 3 0 0 1-6 0V6z"/><path d="M9 6h6"/><path d="M12 12v9"/><path d="M8 21h8"/></svg></span>
+        <span class="nav-label">Playoff Picture</span>
+      </div>
+      <div class="nav-item" data-page="superbowl">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a2 2 0 0 0 2 4"/><path d="M17 5h3a2 2 0 0 1-2 4"/><path d="M12 14v4"/><path d="M9 21h6"/><path d="M9 18h6v3H9z"/></svg></span>
+        <span class="nav-label">Super Bowl</span>
+      </div>
+      <div class="nav-item" data-page="simulator">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/><circle cx="8.5" cy="15.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/><circle cx="12" cy="12" r="1"/></svg></span>
+        <span class="nav-label">Season Simulator</span>
+      </div>
+      <div class="nav-item" data-page="players">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg></span>
+        <span class="nav-label">Player Stats</span>
+      </div>
+      <div class="nav-item" data-page="beatbot">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="13" r="1.2"/><path d="M9 17h6"/><path d="M2 12h3"/><path d="M19 12h3"/></svg></span>
+        <span class="nav-label">Beat the Bot</span>
+      </div>
+      <div class="nav-item" data-page="settings">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>
+        <span class="nav-label">Settings</span>
+      </div>
+    </nav>
+
+    <!-- Season record -->
+    <div class="sidebar-record">
+      <div class="record-label">LLM Season Record</div>
+      <div class="record-value" id="sidebar-record-2026">—</div>
+      <div class="record-alltime" id="sidebar-record-alltime">All-time: —</div>
+      <div class="record-alltime" id="sidebar-user-record" style="margin-top:4px;color:var(--accent)">Your picks: —</div>
+    </div>
+
+    <!-- Draft Capital wallet -->
+    <div class="sidebar-wallet" id="sidebar-wallet" title="Earn Draft Capital by making picks, running simulations, and getting predictions right. Spend it on cosmetic flourishes and bonus magazine content.">
+      <span class="wallet-icon">🪙</span>
+      <span class="wallet-balance" id="wallet-balance">0</span>
+      <span class="wallet-label">Draft Capital</span>
+    </div>
+
+    <!-- Live scores -->
+    <div class="sidebar-scores">
+      <div class="scores-header">Today's Games</div>
+      <div id="sidebar-scores-list"></div>
+    </div>
+  </nav>
+
+  <!-- ============================================================
+       MAIN CONTENT
+       ============================================================ -->
+  <main id="main-content">
+
+    <!-- Score ticker -->
+    <div class="score-ticker" id="score-ticker">
+      <div class="ticker-bug"><span class="ticker-bug-dot"></span>NFL</div>
+      <div class="ticker-inner" id="ticker-inner"></div>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="page-dashboard" class="page active">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading dashboard...</div>
+    </div>
+
+    <!-- Weekly Picks -->
+    <div id="page-picks" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading picks...</div>
+    </div>
+
+    <!-- Season Outlook -->
+    <div id="page-season" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading season outlook...</div>
+    </div>
+
+    <!-- Player Stats -->
+    <div id="page-players" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading player stats...</div>
+    </div>
+
+    <!-- Settings -->
+    <div id="page-settings" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading settings...</div>
+    </div>
+
+    <!-- Beat the Bot -->
+    <div id="page-beatbot" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading...</div>
+    </div>
+
+    <!-- Season Simulator -->
+    <div id="page-simulator" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading simulator...</div>
+    </div>
+
+    <!-- Playoff Picture -->
+    <div id="page-playoff" class="page">
+      <div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading...</div>
+    </div>
+
+    <!-- Team Playoff Card -->
+    <div id="page-playoffCard" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Loading...</div>
+    </div>
+
+    <!-- Magazine Pages -->
+    <div id="page-mag-gridiron-times" class="page"></div>
+    <div id="page-mag-fourth-analytics" class="page"></div>
+    <div id="page-mag-postseason-post" class="page"></div>
+    <div id="page-mag-end-zone-entertainer" class="page"></div>
+    <div id="page-mag-flag-on-the-league" class="page"></div>
+
+    <!-- Team Check Up Detail -->
+    <div id="page-teamcheckup" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Loading...</div>
+    </div>
+
+    <!-- Super Bowl Detail -->
+    <div id="page-superbowl" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Loading...</div>
+    </div>
+
+    <!-- Secret Schedule & Complaints (hidden easter egg, not in the sidebar nav) -->
+    <div id="page-secret-schedule" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Loading...</div>
+    </div>
+
+    <!-- The Legendary Hidden Page (only reachable after cracking the code) -->
+    <div id="page-legendary" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Loading...</div>
+    </div>
+
+    <!-- Game Detail (dynamic) -->
+    <div id="page-game" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Select a game to view analysis</div>
+    </div>
+
+    <!-- Player Detail (dynamic) -->
+    <div id="page-player" class="page" style="padding:24px">
+      <div style="color:var(--text-muted);font-size:13px">Select a player to view details</div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Game Simulation Overlay -->
+<div id="game-sim-overlay" class="game-sim-overlay">
+  <!-- Letterbox bars -->
+  <div class="sim-letterbox sim-letterbox-top" id="sim-letterbox-top"></div>
+  <div class="sim-letterbox sim-letterbox-bot" id="sim-letterbox-bot"></div>
+
+  <!-- Canvas fills the screen -->
+  <canvas id="sim-canvas"></canvas>
+
+  <!-- TV Score Bug — bottom left -->
+  <div class="sim-score-bug" id="sim-score-bug">
+    <div class="sim-bug-team" id="sim-bug-away">
+      <span class="sim-bug-abbr" id="sim-bug-away-abbr">—</span>
+      <span class="sim-bug-score" id="sim-bug-away-score">0</span>
+    </div>
+    <div class="sim-bug-divider"></div>
+    <div class="sim-bug-team" id="sim-bug-home">
+      <span class="sim-bug-abbr" id="sim-bug-home-abbr">—</span>
+      <span class="sim-bug-score" id="sim-bug-home-score">0</span>
+    </div>
+    <div class="sim-bug-time">
+      <span id="sim-bug-qtr">Q1</span>
+      <span id="sim-bug-clock">15:00</span>
+    </div>
+  </div>
+
+  <!-- Down & distance banner -->
+  <div class="sim-down-banner" id="sim-down-banner">1ST &amp; 10</div>
+
+  <!-- Big play overlay -->
+  <div class="sim-bigplay" id="sim-bigplay"></div>
+
+  <!-- Crowd meter -->
+  <div class="sim-crowd">
+    <span class="sim-crowd-label">CROWD</span>
+    <div class="sim-crowd-bar"><div class="sim-crowd-fill" id="sim-crowd-fill"></div></div>
+  </div>
+
+  <!-- Close button -->
+  <button class="sim-close" onclick="closeGameSim()">✕</button>
+
+  <!-- Final score screen -->
+  <div class="sim-final-screen" id="sim-final-screen">
+    <canvas id="sim-confetti-canvas"></canvas>
+    <div class="sim-final-content">
+      <div class="sim-final-winner" id="sim-final-winner">TEAM WINS</div>
+      <div class="sim-final-score" id="sim-final-score">0 – 0</div>
+      <div class="sim-final-llm" id="sim-final-llm"></div>
+      <button class="sim-final-close" onclick="closeGameSim()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Season Simulator TV Reveal Overlay -->
+<div id="sim-reveal-overlay" class="sim-reveal-overlay" style="display:none">
+  <button class="sim-reveal-close" onclick="closeReveal()">✕</button>
+  <div class="sim-reveal-content" id="sim-reveal-content"></div>
+</div>
+
+<!-- Scripts — order matters -->
+<script src="js/teams.js"></script>
+<script src="js/mockData.js?v=10"></script>
+<script src="js/mockLLM.js"></script>
+<script src="js/badges.js?v=17"></script>
+<script src="js/app.js?v=122"></script>
+</body>
+</html>
