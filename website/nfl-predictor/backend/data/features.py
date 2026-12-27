@@ -142,45 +142,56 @@ def _game_features(game, elo_ratings, rolling, h2h, coach_strength, week_ref, co
 
 
 def _build_rolling_stats(reg, window=4):
-    """Per-team rolling stats before each game."""
+    """Per-team rolling stats before each game (only games strictly before it)."""
+    n = len(reg)
+    home = pd.DataFrame({'team': reg['home_team'].values, 'season': reg['season'].values,
+                         'week': reg['week'].astype(int).values,
+                         'score': reg['home_score'].values, 'opp_score': reg['away_score'].values,
+                         '_order': np.arange(n) * 2})
+    away = pd.DataFrame({'team': reg['away_team'].values, 'season': reg['season'].values,
+                         'week': reg['week'].astype(int).values,
+                         'score': reg['away_score'].values, 'opp_score': reg['home_score'].values,
+                         '_order': np.arange(n) * 2 + 1})
+    df = (pd.concat([home, away]).sort_values('_order')
+          .sort_values(['team', 'season', 'week'], kind='mergesort').reset_index(drop=True))
+    df['score'] = df['score'].astype(float)
+    df['opp_score'] = df['opp_score'].astype(float)
+    df['_win'] = (df['score'] > df['opp_score']).astype(float)
+    df['_pd'] = df['score'] - df['opp_score']
+
+    # Grouped shift + rolling replaces re-filtering each team's whole history
+    # for every game, which was quadratic and took over a minute on Render.
+    cols = ['_win', '_pd', 'score', 'opp_score']
+    prior = df.groupby('team', sort=False)[cols].shift(1)
+    recent = (prior.groupby(df['team'], sort=False)
+              .rolling(window, min_periods=1).mean()
+              .reset_index(level=0, drop=True).sort_index())
+    games_before = df.groupby('team', sort=False).cumcount()
+
+    by_season = df.groupby(['team', 'season'], sort=False)
+    season_n = by_season.cumcount()
+    season_wins = by_season['_win'].cumsum() - df['_win']
+    season_pd = by_season['_pd'].cumsum() - df['_pd']
+    has_season = season_n > 0
+    season_win_pct = np.where(has_season, season_wins / season_n.where(has_season, 1), 0.5)
+    season_pd_avg = np.where(has_season, season_pd / season_n.where(has_season, 1), 0)
+
+    keep = (games_before >= 2).values
     result = {}
-
-    all_games = []
-    for _, row in reg.iterrows():
-        for side, opp in [('home', 'away'), ('away', 'home')]:
-            all_games.append({
-                'game_id': row['game_id'],
-                'season': row['season'],
-                'week': int(row['week']),
-                'team': row[f'{side}_team'],
-                'score': row[f'{side}_score'],
-                'opp_score': row[f'{opp}_score'],
-                'date': row.get('gameday'),
-            })
-
-    df = pd.DataFrame(all_games).sort_values(['team', 'season', 'week'])
-
-    for team, tdf in df.groupby('team'):
-        tdf = tdf.reset_index(drop=True)
-        for i, row in tdf.iterrows():
-            past = tdf[tdf.index < i]
-            past_season = past[past['season'] == row['season']]
-
-            if len(past) < 2:
-                continue
-
-            recent = past.tail(window)
-            wins = (recent['score'] > recent['opp_score']).sum()
-            result[(team, row['season'], row['week'])] = {
-                'win_pct': wins / len(recent),
-                'point_diff': (recent['score'] - recent['opp_score']).mean(),
-                'ppg': recent['score'].mean(),
-                'papg': recent['opp_score'].mean(),
-                'season_win_pct': (past_season['score'] > past_season['opp_score']).mean() if len(past_season) else 0.5,
-                'season_pd': (past_season['score'] - past_season['opp_score']).mean() if len(past_season) else 0,
-                'rest_days': 7,
-            }
-
+    for team, season, week, wp, pdiff, ppg, papg, swp, spd in zip(
+            df['team'].values[keep], df['season'].values[keep], df['week'].values[keep],
+            recent['_win'].values[keep], recent['_pd'].values[keep],
+            recent['score'].values[keep], recent['opp_score'].values[keep],
+            season_win_pct[keep], season_pd_avg[keep]):
+        result[(team, season, int(week))] = {
+            'win_pct': wp,
+            'point_diff': pdiff,
+            'ppg': ppg,
+            'papg': papg,
+            'season_win_pct': swp,
+            'season_pd': spd,
+            'rest_days': 7,
+        }
     return result
 
 

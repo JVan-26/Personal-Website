@@ -78,7 +78,15 @@ def fetch_schedules():
 
 
 def fetch_seasonal_rosters():
-    return nfl.import_seasonal_rosters(SEASONS)
+    # The API only ever serves the latest season's roster, and pulling all 28
+    # seasons took ~45s of CPU on Render's free instance at every startup.
+    frames = []
+    for year in (SEASONS[-2], SEASONS[-1]):
+        try:
+            frames.append(nfl.import_seasonal_rosters([year]))
+        except Exception as e:
+            print(f'  [skip]  rosters {year} not published yet ({e})')
+    return pd.concat(frames, ignore_index=True)
 
 
 def fetch_weekly_rosters():
