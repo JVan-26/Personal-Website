@@ -57,6 +57,12 @@
   board.difficulty_button = diff; board.mode_button = mode;
   board._refresh_spell_buttons(); board._refresh_difficulty_button(); board._refresh_mode_button();
 
+  // first-game coach: runs once, after the opening cinematic (?tutorial=1 replays it)
+  const coach = new window.Coach(board, { spells: [baz, water, night], help: helpb });
+  const query = new URLSearchParams(location.search);
+  coach.pending = query.get("tutorial") === "1" || (!window.Coach.seen() && !query.get("debug"));
+  window.__game = { board, coach };   // read-only hook for automated play tests
+
   const statusBox = { x: 0, y: 0, w: 0, h: 0 };
 
   // ---- layout (y-up, like Kivy) ---------------------------------------------
@@ -113,6 +119,7 @@
     drawStatus();
     board.draw();
     for (const b of buttons) b.draw();
+    coach.draw();
     for (const o of overlays) o.draw();
   }
 
@@ -127,6 +134,8 @@
       board.update(dt);
       for (const o of overlays) o.update(dt);
       for (let i = overlays.length - 1; i >= 0; i--) if (overlays[i].done) overlays.splice(i, 1);
+      if (coach.pending && !overlays.length) coach.begin();
+      if (!overlays.length) coach.update(dt);
     }
     frame();
     requestAnimationFrame(loop);
@@ -143,6 +152,7 @@
     const [x, y] = toKivy(e);
     const top = overlays[overlays.length - 1];
     if (top) { top.on_touch_down(x, y); return; }
+    if (coach.on_touch_down(x, y)) return;
     const btn = buttons.find((b) => b.hit(x, y));
     if (btn) {
       if (!btn.disabled) { btn.state = "down"; pressed = btn; }
@@ -154,6 +164,7 @@
     const [x, y] = toKivy(e);
     const top = overlays[overlays.length - 1];
     if (top && top.on_touch_up) top.on_touch_up(x, y);
+    coach.on_touch_up(x, y);
     if (pressed) {
       const b = pressed;
       pressed = null;
@@ -189,6 +200,14 @@
       board.mages[chess.WHITE] = { sq: chess.E3, lives: 2 };
       if (view === "game-night") { board.selected = null; board.night_turns = 2; board._announce("White gains Castle!"); }
       if (view === "game-help") board.show_tutorial();
+      if (view === "game-coach") {
+        board.selected = null;
+        coach.begin(); coach.step = num("step", 0); coach.t = 1;
+        if (coach.step === 2) board.selected = chess.E2;
+        board.board = new chess.Board(coach.step >= 4 ? "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2" : undefined);
+        board.shields = new Set(); board.mages[chess.WHITE] = null;
+        board.powerups[chess.WHITE] = new Set(); board.powerups[chess.BLACK] = new Set();
+      }
       if (view === "game-hist") { board._move_history = ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"]; board._show_history = true; }
       if (view === "game-duel") {
         board.selected = null;
