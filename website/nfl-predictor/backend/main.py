@@ -9,6 +9,7 @@ import os
 import json
 import threading
 import asyncio
+import anyio
 import time
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Header, Body
@@ -45,8 +46,10 @@ def _load(name):
 
 # ─── Health ──────────────────────────────────────────────────────────────────
 
+# async so it runs on the event loop instead of queuing behind busy worker
+# threads — Render restarts the server if this doesn't answer within 5s.
 @app.get('/api/health')
-def health():
+async def health():
     schedules = _load('schedules')
     models_trained = os.path.exists(os.path.join(os.path.dirname(__file__), 'models', 'win_model.pkl'))
     return {
@@ -965,6 +968,35 @@ _matchup_pipeline = None
 _matchup_pipeline_lock = threading.Lock()
 
 
+def _build_matchup_pipeline():
+    from backend.data.features import (
+        load_cache, _build_rolling_stats, _compute_elo, _build_h2h,
+        _build_coach_strength, _build_week_percentile_ref,
+        _build_season_coach_pct_ref,
+    )
+
+    schedules = load_cache('schedules')
+    coach_records = load_cache('coach_records')
+
+    reg = schedules[schedules['game_type'] == 'REG'].copy()
+    reg = reg.dropna(subset=['home_score', 'away_score'])
+    reg = reg.sort_values(['season', 'week']).reset_index(drop=True)
+
+    rolling = _build_rolling_stats(reg)
+    coach_strength = _build_coach_strength(coach_records)
+
+    return {
+        'schedules': schedules,
+        'reg': reg,
+        'elo': _compute_elo(reg),
+        'rolling': rolling,
+        'h2h_data': _build_h2h(reg),
+        'coach_strength': coach_strength,
+        'week_ref': _build_week_percentile_ref(rolling),
+        'coach_pct_ref': _build_season_coach_pct_ref(coach_strength),
+    }
+
+
 def _get_matchup_pipeline():
     global _matchup_pipeline
     if _matchup_pipeline is not None:
@@ -972,32 +1004,7 @@ def _get_matchup_pipeline():
 
     with _matchup_pipeline_lock:
         if _matchup_pipeline is None:  # re-check: another thread may have built it while we waited
-            from backend.data.features import (
-                load_cache, _build_rolling_stats, _compute_elo, _build_h2h,
-                _build_coach_strength, _build_week_percentile_ref,
-                _build_season_coach_pct_ref,
-            )
-
-            schedules = load_cache('schedules')
-            coach_records = load_cache('coach_records')
-
-            reg = schedules[schedules['game_type'] == 'REG'].copy()
-            reg = reg.dropna(subset=['home_score', 'away_score'])
-            reg = reg.sort_values(['season', 'week']).reset_index(drop=True)
-
-            rolling = _build_rolling_stats(reg)
-            coach_strength = _build_coach_strength(coach_records)
-
-            _matchup_pipeline = {
-                'schedules': schedules,
-                'reg': reg,
-                'elo': _compute_elo(reg),
-                'rolling': rolling,
-                'h2h_data': _build_h2h(reg),
-                'coach_strength': coach_strength,
-                'week_ref': _build_week_percentile_ref(rolling),
-                'coach_pct_ref': _build_season_coach_pct_ref(coach_strength),
-            }
+            _matchup_pipeline = _build_matchup_pipeline()
     return _matchup_pipeline
 
 
@@ -1007,6 +1014,14 @@ def _warm_matchup_pipeline():
     accepting requests — so the first page load after a restart is fast
     instead of triggering the concurrent-build stampede described above."""
     _get_matchup_pipeline()
+
+
+@app.on_event('startup')
+async def _limit_worker_threads():
+    # Starlette runs every plain `def` endpoint in a shared thread pool (40 by
+    # default). A page load fires dozens of requests at once, and 40 threads
+    # each holding pandas work pushed Render's 512 MB instance over its limit.
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 8
 
 
 # ─── Automatic schedule refresh ─────────────────────────────────────────────
@@ -1051,13 +1066,12 @@ def _refresh_schedule_data():
     _cache['team_season_stats'] = team_stats
     _cache['coach_records'] = coaches
 
-    # The matchup pipeline (Elo, rolling form, h2h) is derived from schedules
-    # and was built once at startup — null it and rebuild eagerly, same
-    # reasoning as _warm_matchup_pipeline, so the next request isn't the one
-    # stuck doing the rebuild.
+    # The matchup pipeline (Elo, rolling form, h2h) is derived from schedules.
+    # Build the new one off to the side and swap it in, so predictions keep
+    # using the old one meanwhile instead of all waiting on the rebuild —
+    # which takes over a minute on Render's free CPU.
     global _matchup_pipeline
-    _matchup_pipeline = None
-    _get_matchup_pipeline()
+    _matchup_pipeline = _build_matchup_pipeline()
 
 
 async def _schedule_refresh_loop():

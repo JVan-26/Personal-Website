@@ -894,6 +894,9 @@ function init() {
   });
 }
 
+const LIVE_WEEK_WAIT_MS = 25000;
+let firstRenderReady = Promise.resolve();
+
 function startApp() {
   loadState();
   applyTheme();
@@ -902,20 +905,21 @@ function startApp() {
   state.page = 'dashboard';
 
   seedPredictionLedgerIfNeeded();
+    // Hold the first render (index.html's "Loading dashboard..." stays up)
+    // until this week's real games arrive, so the placeholder MOCK_GAMES
+    // slate is never shown as if it were real. It's only used if the backend
+    // hasn't answered in time (e.g. a cold start on Render's free plan).
+    const liveWeek = loadLiveWeek();
+    firstRenderReady = Promise.race([liveWeek, new Promise(r => setTimeout(r, LIVE_WEEK_WAIT_MS))]);
     if (!state.favoriteTeam) {
       showTeamPicker();
     } else {
-      renderAll();
+      firstRenderReady.then(renderAll);
     }
     bindEvents();
-    buildTicker();
+    firstRenderReady.then(buildTicker);
     initWallet();
-    hydrateLivePredictions(MOCK_GAMES).then(() => {
-      gradeNewlyFinishedPicks();
-      renderSidebar();
-      if (state.page === 'dashboard') renderDashboard();
-    });
-    loadLiveWeek().then(async () => {
+    liveWeek.then(async () => {
       await loadLiveGotw();
       gradeNewlyFinishedPicks();
       await backfillPickLogWeeks();
@@ -928,13 +932,13 @@ function startApp() {
       await loadRealLastWeekResults();
       if (state.page === 'dashboard') renderDashboard();
     });
-    loadLiveInjuries().then(() => {
+    Promise.all([loadLiveInjuries(), firstRenderReady]).then(() => {
       if (state.page === 'dashboard') renderDashboard();
     });
-    loadScheduleStrengthReport().then(() => {
+    Promise.all([loadScheduleStrengthReport(), firstRenderReady]).then(() => {
       if (state.page === 'dashboard') renderDashboard();
     });
-    loadTopRookies().then(() => {
+    Promise.all([loadTopRookies(), firstRenderReady]).then(() => {
       if (state.page === 'dashboard') renderDashboard();
     });
     loadRealStandings().then(() => {
@@ -1078,6 +1082,7 @@ async function initWallet() {
   renderWalletWidget();
   // Prices/free-issue badges on the dashboard's magazine strip depend on
   // wallet data that just arrived asynchronously — refresh it in place.
+  await firstRenderReady;
   if (state.page === 'dashboard') renderDashboard();
 }
 
@@ -6012,14 +6017,14 @@ function confirmPickerTeam() {
     saveState();
     applyTeamColors();
     closeTeamPicker();
-    renderAll();
+    firstRenderReady.then(renderAll);
   }
 }
 
 function closeTeamPicker() {
   const overlay = document.getElementById('team-picker-overlay');
   if (overlay) overlay.style.display = 'none';
-  if (!state.favoriteTeam) renderAll();
+  if (!state.favoriteTeam) firstRenderReady.then(renderAll);
 }
 
 // === WATCH GAME ===
