@@ -86,13 +86,18 @@ async function apiPost(path, body = null, apiKey = null) {
   }
 }
 
-// === AUTH (real accounts — email/password, backed by backend/auth.py) ===
-const AUTH_TOKEN_KEY = 'nfl_auth_token';
+// === AUTH (Firebase Authentication + a per-user Realtime Database record) ===
+// The browser signs in with Firebase Auth and reads/writes only its own
+// users/<uid> record. Database rules (database.rules.json) enforce that on
+// Firebase's side, so the Python backend holds no accounts at all and a
+// server restart can't lose them.
+firebase.initializeApp(FIREBASE_CONFIG);
+const fbAuth = firebase.auth();
+const fbDb = firebase.database();
 
 // Only the app-state keys get synced to the account — nfl_api_key (the
 // user's own Anthropic key) deliberately stays local-only. It's a secret,
-// and this app has no hardened secret storage on the backend; syncing it
-// would mean a plaintext API key sitting in the accounts database.
+// and syncing it would put a plaintext API key in the database.
 const SYNCED_LOCAL_KEYS = [
   'nfl_fav_team', 'nfl_theme', 'nfl_page', 'nfl_banner_dismissed',
   'nfl_model_season_record', 'nfl_user_picks', 'nfl_sim_scenarios', 'nfl_sim_sliders',
@@ -101,9 +106,7 @@ const SYNCED_LOCAL_KEYS = [
   'nfl_prediction_ledger',
 ];
 
-function getAuthToken() { return localStorage.getItem(AUTH_TOKEN_KEY); }
-function setAuthToken(t) { localStorage.setItem(AUTH_TOKEN_KEY, t); }
-function clearAuthToken() { localStorage.removeItem(AUTH_TOKEN_KEY); }
+function userRef(uid) { return fbDb.ref(`users/${uid}`); }
 
 function snapshotLocalData() {
   const d = {};
@@ -120,67 +123,91 @@ function applyLocalData(data) {
   });
 }
 
-// authFetch doesn't swallow error bodies the way apiFetch/apiPost do — a
-// login form needs the real "incorrect password" message, not just "failed".
-async function authFetch(path, { method = 'GET', body = null, auth = false } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (auth) {
-    const token = getAuthToken();
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-  }
-  let res;
-  try {
-    res = await fetch(API_BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  } catch (e) {
-    return { ok: false, status: 0, data: { detail: 'Could not reach the server. Is the backend running?' } };
-  }
-  let data = null;
-  try { data = await res.json(); } catch (e) { data = null; }
-  return { ok: res.ok, status: res.status, data };
+const AUTH_ERROR_MESSAGES = {
+  'auth/email-already-in-use': 'An account with that email already exists.',
+  'auth/invalid-email': 'Enter a valid email address.',
+  'auth/weak-password': 'Password must be at least 8 characters.',
+  'auth/invalid-credential': 'Incorrect email or password.',
+  'auth/invalid-login-credentials': 'Incorrect email or password.',
+  'auth/wrong-password': 'Incorrect email or password.',
+  'auth/user-not-found': 'Incorrect email or password.',
+  'auth/too-many-requests': 'Too many attempts. Wait a minute and try again.',
+  'auth/network-request-failed': 'Could not reach Firebase. Check your connection.',
+  'auth/operation-not-allowed': 'Email/password sign-in is not turned on for this Firebase project.',
+  'auth/unauthorized-domain': 'This website address is not on the Firebase project\'s authorized domains list.',
+  'PERMISSION_DENIED': 'Signed in, but the database refused access to your saved data.',
+};
+
+function authErrorMessage(e) {
+  const code = e && (e.code || '').toString();
+  if (AUTH_ERROR_MESSAGES[code]) return AUTH_ERROR_MESSAGES[code];
+  if (e && /permission/i.test(e.message || '')) return AUTH_ERROR_MESSAGES.PERMISSION_DENIED;
+  return escapeAttr((e && e.message) || 'Something went wrong. Try again.');
 }
 
 async function authSignup(email, password) {
-  return authFetch('/auth/signup', { method: 'POST', body: { email, password, data: snapshotLocalData() } });
+  // Firebase's own minimum is 6; keep this app's existing 8-character rule.
+  if (password.length < 8) throw { code: 'auth/weak-password' };
+  const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
+  await userRef(cred.user.uid).set(snapshotLocalData());
+  return cred.user;
 }
 
 async function authLogin(email, password) {
-  return authFetch('/auth/login', { method: 'POST', body: { email, password } });
+  const cred = await fbAuth.signInWithEmailAndPassword(email, password);
+  return cred.user;
+}
+
+// Pull the account's saved data into this browser so another device's
+// changes win over whatever happens to be cached here already.
+async function pullUserData(user) {
+  const snap = await userRef(user.uid).get();
+  applyLocalData(snap.val() || {});
+  localStorage.setItem('nfl_auth_email', user.email);
+}
+
+async function pushUserData() {
+  const user = fbAuth.currentUser;
+  if (!user) return;
+  await userRef(user.uid).set(snapshotLocalData());
 }
 
 async function authLogout() {
   // Flush immediately rather than relying on the debounced sync timer — a
-  // change made right before logout shouldn't get silently dropped because
-  // the 2-second debounce never got to fire.
+  // change made right before logout shouldn't get silently dropped.
   clearTimeout(_authSyncTimer);
-  await authFetch('/auth/sync', { method: 'POST', auth: true, body: { data: snapshotLocalData() } });
-  await authFetch('/auth/logout', { method: 'POST', auth: true });
-  clearAuthToken();
+  try { await pushUserData(); } catch (e) {}
+  await fbAuth.signOut();
   localStorage.removeItem('nfl_auth_email');
   location.reload();
 }
 
-// On boot with a saved token: confirm the session is still valid and pull
-// down whatever's saved server-side (in case another device changed it)
-// rather than trusting whatever happens to be in this browser already.
+// Firebase restores a saved sign-in asynchronously on page load, so
+// currentUser is null until its first auth-state report arrives.
+function waitForAuthState() {
+  return new Promise(resolve => {
+    const unsub = fbAuth.onAuthStateChanged(user => { unsub(); resolve(user); });
+  });
+}
+
 async function restoreSession() {
-  const token = getAuthToken();
-  if (!token) return null;
-  const { ok, data } = await authFetch('/auth/me', { auth: true });
-  if (!ok) { clearAuthToken(); return null; }
-  applyLocalData(data.data);
-  localStorage.setItem('nfl_auth_email', data.email);
-  return data.email;
+  const user = await waitForAuthState();
+  if (!user) return null;
+  try {
+    await pullUserData(user);
+  } catch (e) {
+    return null;
+  }
+  return user.email;
 }
 
 let _authSyncTimer = null;
 // Debounced: saveState()/saveBadgeState() fire constantly (every pick, every
-// badge check) — syncing on every single call would hammer the backend.
+// badge check) — syncing on every single call would hammer the database.
 function scheduleAuthSync() {
-  if (!getAuthToken()) return;
+  if (!fbAuth.currentUser) return;
   clearTimeout(_authSyncTimer);
-  _authSyncTimer = setTimeout(() => {
-    authFetch('/auth/sync', { method: 'POST', auth: true, body: { data: snapshotLocalData() } });
-  }, 2000);
+  _authSyncTimer = setTimeout(() => { pushUserData().catch(() => {}); }, 2000);
 }
 
 let authMode = 'signup'; // 'signup' | 'login'
@@ -228,18 +255,19 @@ async function handleAuthSubmit() {
   btn.disabled = true;
   btn.textContent = authMode === 'signup' ? 'Creating account...' : 'Logging in...';
 
-  const { ok, data } = authMode === 'signup'
-    ? await authSignup(email, password)
-    : await authLogin(email, password);
-
-  if (!ok) {
-    renderAuthScreen((data && data.detail) || 'Something went wrong. Try again.');
+  try {
+    if (authMode === 'signup') {
+      const user = await authSignup(email, password);
+      localStorage.setItem('nfl_auth_email', user.email);
+    } else {
+      const user = await authLogin(email, password);
+      await pullUserData(user);
+    }
+  } catch (e) {
+    renderAuthScreen(authErrorMessage(e));
     return;
   }
 
-  setAuthToken(data.token);
-  applyLocalData(data.data);
-  localStorage.setItem('nfl_auth_email', data.email);
   document.getElementById('auth-overlay').style.display = 'none';
   startApp();
 }
@@ -860,8 +888,6 @@ let state = {
 // === INIT ===
 function init() {
   showSplash(() => {
-    const token = getAuthToken();
-    if (!token) { showAuthScreen(); return; }
     restoreSession().then(email => {
       if (email) startApp(); else showAuthScreen();
     });

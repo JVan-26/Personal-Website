@@ -18,7 +18,6 @@ from typing import Optional
 
 from backend import wallet
 from backend import polls
-from backend import auth as auth_module
 
 app = FastAPI(title='NFL Predictor API', version='1.0')
 
@@ -57,71 +56,6 @@ def health():
         'game_count': len(schedules) if schedules is not None else 0,
         'models_trained': models_trained,
     }
-
-
-# ─── Auth (real accounts: email/password, SQLite, hashed passwords) ─────────
-
-auth_module.init_db()
-
-
-def _bearer_token(authorization: Optional[str]) -> Optional[str]:
-    if not authorization:
-        return None
-    if authorization.lower().startswith('bearer '):
-        return authorization[7:].strip()
-    return authorization.strip()
-
-
-def _require_session(authorization: Optional[str]) -> dict:
-    user = auth_module.get_session_user(_bearer_token(authorization))
-    if not user:
-        raise HTTPException(401, 'Not logged in, or your session has expired.')
-    return user
-
-
-@app.post('/api/auth/signup')
-def auth_signup(body: dict = Body(...)):
-    email = (body or {}).get('email', '')
-    password = (body or {}).get('password', '')
-    data = (body or {}).get('data', {}) or {}
-    try:
-        user_id, token = auth_module.create_user(email, password, data)
-    except auth_module.AuthError as e:
-        raise HTTPException(400, str(e))
-    return {'token': token, 'email': email.strip().lower(), 'data': auth_module.get_user_data(user_id)}
-
-
-@app.post('/api/auth/login')
-def auth_login(body: dict = Body(...)):
-    email = (body or {}).get('email', '')
-    password = (body or {}).get('password', '')
-    try:
-        user_id, token = auth_module.verify_login(email, password)
-    except auth_module.AuthError as e:
-        raise HTTPException(401, str(e))
-    return {'token': token, 'email': email.strip().lower(), 'data': auth_module.get_user_data(user_id)}
-
-
-@app.post('/api/auth/logout')
-def auth_logout(authorization: Optional[str] = Header(None)):
-    token = _bearer_token(authorization)
-    if token:
-        auth_module.delete_session(token)
-    return {'ok': True}
-
-
-@app.get('/api/auth/me')
-def auth_me(authorization: Optional[str] = Header(None)):
-    user = _require_session(authorization)
-    return {'email': user['email'], 'data': auth_module.get_user_data(user['id'])}
-
-
-@app.post('/api/auth/sync')
-def auth_sync(body: dict = Body(...), authorization: Optional[str] = Header(None)):
-    user = _require_session(authorization)
-    data = (body or {}).get('data', {}) or {}
-    auth_module.save_user_data(user['id'], data)
-    return {'ok': True}
 
 
 # ─── Schedules & Games ───────────────────────────────────────────────────────
