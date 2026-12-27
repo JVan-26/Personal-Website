@@ -1017,7 +1017,7 @@ def _warm_matchup_pipeline():
 # rebuild the stats derived from it, and hot-swap every in-process cache that
 # holds schedule data, with no restart required.
 SCHEDULE_REFRESH_INTERVAL_SECONDS = 3 * 60 * 60  # every 3 hours
-REFRESH_TIMEOUT_SECONDS = 180  # see _log_refresh's docstring for why this exists
+REFRESH_TIMEOUT_SECONDS = 900  # hang guard, not a speed limit: Render's free CPU needs minutes to rebuild Elo
 
 REFRESH_LOG_PATH = os.path.join(os.path.dirname(__file__), 'cache', 'refresh.log')
 
@@ -1103,7 +1103,7 @@ def _refresh_player_data():
     _cache['seasonal_rosters'] = seasonal_rosters
 
 
-PLAYER_DATA_REFRESH_TIMEOUT_SECONDS = 300  # pulls more data than the schedule refresh — same hang risk
+PLAYER_DATA_REFRESH_TIMEOUT_SECONDS = 900  # pulls more data than the schedule refresh — same hang risk
 
 
 async def _player_data_refresh_loop():
