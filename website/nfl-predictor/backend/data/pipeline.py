@@ -28,13 +28,37 @@ def json_cache_path(name):
     return os.path.join(CACHE_DIR, f'{name}.json')
 
 
+# Only the columns the API actually reads. The full nflverse files are up to
+# 150 columns wide, and holding them in memory pushed the server past
+# Render's 512 MB limit.
+KEEP_COLS = {
+    'weekly_player_stats': [
+        'season', 'season_type', 'week', 'player_display_name', 'team', 'opponent_team', 'position',
+        'passing_yards', 'passing_tds', 'passing_interceptions', 'carries', 'rushing_yards',
+        'rushing_tds', 'receptions', 'targets', 'receiving_yards', 'receiving_tds',
+        'def_sacks', 'def_interceptions', 'fantasy_points',
+    ],
+    'seasonal_rosters': [
+        'season', 'week', 'player_id', 'player_name', 'position', 'team', 'jersey_number', 'college',
+        'years_exp', 'draft_number', 'entry_year', 'age', 'status', 'headshot_url',
+    ],
+    'injuries': ['season', 'week', 'team', 'full_name', 'position', 'report_status'],
+}
+
+
+def prune_columns(name, df):
+    if name not in KEEP_COLS:
+        return df
+    return df[[c for c in KEEP_COLS[name] if c in df.columns]].copy()
+
+
 def load_or_fetch(name, fetch_fn, force=False):
     path = cache_path(name)
     if os.path.exists(path) and not force:
         print(f'  [cache] {name}')
         return pd.read_parquet(path)
     print(f'  [fetch] {name} ...', flush=True)
-    df = fetch_fn()
+    df = prune_columns(name, fetch_fn())
     # Coerce mixed-type object columns to string so pyarrow can serialize them
     for col in df.select_dtypes(include='object').columns:
         df[col] = df[col].astype(str)
@@ -84,7 +108,7 @@ def fetch_weekly_player_stats():
     for year in recent:
         url = f'https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_{year}.parquet'
         try:
-            frames.append(pd.read_parquet(url, engine='auto'))
+            frames.append(prune_columns('weekly_player_stats', pd.read_parquet(url, engine='auto')))
         except Exception as e:
             print(f'  [skip]  weekly player stats {year} not published yet ({e})')
     return pd.concat(frames, ignore_index=True)
