@@ -1014,6 +1014,13 @@ def _warm_matchup_pipeline():
     accepting requests — so the first page load after a restart is fast
     instead of triggering the concurrent-build stampede described above."""
     _get_matchup_pipeline()
+    # Also load the trained models now: unpickling them on the first request
+    # cost ~10s on Render's free CPU, with a whole page of predictions waiting.
+    try:
+        predict('KC', 'BUF')
+        predict_nn('KC', 'BUF')
+    except Exception as e:
+        print(f'[startup] model warmup skipped: {e}')
 
 
 @app.on_event('startup')
@@ -1120,7 +1127,14 @@ def _refresh_player_data():
 PLAYER_DATA_REFRESH_TIMEOUT_SECONDS = 900  # pulls more data than the schedule refresh — same hang risk
 
 
+PLAYER_DATA_FIRST_REFRESH_DELAY_SECONDS = 180
+
+
 async def _player_data_refresh_loop():
+    # Parsing the player-stats download takes ~30s of Render's free CPU, and
+    # running it at boot starved the first page load's predictions. The
+    # deployed copy is recent enough to serve until this first refresh.
+    await asyncio.sleep(PLAYER_DATA_FIRST_REFRESH_DELAY_SECONDS)
     while True:
         try:
             await asyncio.wait_for(asyncio.to_thread(_refresh_player_data), timeout=PLAYER_DATA_REFRESH_TIMEOUT_SECONDS)
