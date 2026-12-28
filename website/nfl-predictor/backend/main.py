@@ -1130,6 +1130,7 @@ def _refresh_schedule_data():
     global _matchup_pipeline
     _matchup_pipeline = _build_matchup_pipeline()
     _bump_data_generation()
+    _prewarm_memo()
 
 
 async def _schedule_refresh_loop():
@@ -1157,6 +1158,38 @@ async def _start_schedule_refresh_loop():
     asyncio.create_task(_schedule_refresh_loop())
 
 
+# Fill the per-refresh memo ahead of time so the first visitor after a
+# restart or data refresh doesn't pay for computing these (the magazine pages
+# took 10-25s that way). Called with the exact keyword arguments FastAPI
+# passes for the frontend's requests, so the memo keys match.
+def _prewarm_memo():
+    calls = [
+        (get_power_rankings, {}),
+        (get_elo_movers, {'limit': 8}),
+        (get_team_strengths, {'team': None}),
+        (get_team_form, {}),
+        (get_playoff_dna, {}),
+        (get_coaches, {'season': None}),
+        (get_super_bowls, {'count': 8}),
+    ]
+    for fn, kwargs in calls:
+        try:
+            fn(**kwargs)
+        except Exception as e:
+            _log_refresh(f'[prewarm] {fn.__name__} failed: {e}')
+
+
+PREWARM_DELAY_SECONDS = 15  # let the first page load's own requests go first
+
+
+@app.on_event('startup')
+async def _start_prewarm():
+    async def run():
+        await asyncio.sleep(PREWARM_DELAY_SECONDS)
+        await asyncio.to_thread(_prewarm_memo)
+    asyncio.create_task(run())
+
+
 # Same idea, separate loop: weekly_player_stats.parquet/seasonal_rosters.parquet
 # had the exact same "nothing ever re-fetches this" problem — found stale by
 # two months at one point. A much longer interval is fine here (box scores and
@@ -1174,6 +1207,7 @@ def _refresh_player_data():
     _cache['weekly_player_stats'] = weekly_player_stats
     _cache['seasonal_rosters'] = seasonal_rosters
     _bump_data_generation()
+    _prewarm_memo()
 
 
 PLAYER_DATA_REFRESH_TIMEOUT_SECONDS = 900  # pulls more data than the schedule refresh — same hang risk
