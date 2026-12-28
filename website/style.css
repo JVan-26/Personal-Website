@@ -104,6 +104,7 @@ a.sign:hover { border-color: var(--brass); transform: translateY(-2px); }
 .plank { background: var(--surface); padding: 12px 12px 4px; border-top: 1px solid var(--border-strong); border-bottom: 3px solid var(--border-strong); }
 .spines { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .spine { font-size: 13px; letter-spacing: 0.01em; color: var(--spine-text); padding: 9px 13px; border-radius: 1px; box-shadow: inset -2px 0 0 rgba(0,0,0,0.18), inset 2px 0 0 rgba(255,255,255,0.08), 0 2px 4px var(--shadow); }
+.dish { display: block; width: 100%; max-width: 420px; height: auto; margin: 12px 0 8px; border: 3px solid var(--border-strong); }
 .tbd { color: var(--ink-soft); font-style: italic; font-size: 14px; padding-top: 14px; margin: 0; }
 
 .back-link { display: inline-block; margin: 28px 0 0; color: var(--ink-soft); text-decoration: none; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; border-bottom: 1px solid transparent; padding-bottom: 2px; }
