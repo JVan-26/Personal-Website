@@ -629,8 +629,29 @@ async function fetchScheduleWeek(season, week) {
   return reg.map(mapScheduleGame);
 }
 
+// The free Render plan puts the backend to sleep after 15 idle minutes, and
+// waking it takes up to about a minute. jahan.world's static page loads
+// instantly regardless, so the first requests can fail while it wakes; keep
+// retrying instead of treating one failure as "no current week" (which used
+// to leave the whole visit on the MOCK_GAMES slate).
+const LIVE_WEEK_RETRY_MS = 5000;
+const LIVE_WEEK_MAX_ATTEMPTS = 60; // ~5+ minutes before giving up
+
+function showServerWakingMessage() {
+  const el = document.getElementById('page-dashboard');
+  if (el && el.innerText.includes('Loading dashboard')) {
+    el.innerHTML = `<div style="color:var(--text-muted);font-size:13px;padding:40px 0;text-align:center">Loading dashboard...<br><br>Waking up the prediction server. It sleeps when nobody has visited for a while, so this can take about a minute.</div>`;
+  }
+}
+
 async function loadLiveWeek() {
-  const targetWeek = await determineCurrentWeek(CURRENT_SEASON);
+  let targetWeek = null;
+  for (let attempt = 1; attempt <= LIVE_WEEK_MAX_ATTEMPTS; attempt++) {
+    targetWeek = await determineCurrentWeek(CURRENT_SEASON);
+    if (targetWeek != null) break;
+    if (attempt === 1) showServerWakingMessage();
+    await new Promise(r => setTimeout(r, LIVE_WEEK_RETRY_MS));
+  }
   let games = [];
   let isPreseasonSchedule = false;
 
@@ -911,7 +932,6 @@ function init() {
   });
 }
 
-const LIVE_WEEK_WAIT_MS = 25000;
 let firstRenderReady = Promise.resolve();
 
 function startApp() {
@@ -925,9 +945,9 @@ function startApp() {
     // Hold the first render (index.html's "Loading dashboard..." stays up)
     // until this week's real games arrive, so the placeholder MOCK_GAMES
     // slate is never shown as if it were real. It's only used if the backend
-    // hasn't answered in time (e.g. a cold start on Render's free plan).
+    // still hasn't answered after loadLiveWeek's retries (several minutes).
     const liveWeek = loadLiveWeek();
-    firstRenderReady = Promise.race([liveWeek, new Promise(r => setTimeout(r, LIVE_WEEK_WAIT_MS))]);
+    firstRenderReady = liveWeek.catch(() => {});
     if (!state.favoriteTeam) {
       showTeamPicker();
     } else {
