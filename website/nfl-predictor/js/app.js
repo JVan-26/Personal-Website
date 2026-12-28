@@ -969,16 +969,16 @@ function startApp() {
       await loadRealLastWeekResults();
       if (state.page === 'dashboard') renderDashboard();
     });
-    Promise.all([loadLiveInjuries(), firstRenderReady]).then(() => {
+    firstRenderReady.then(loadLiveInjuries).then(() => {
       if (state.page === 'dashboard') renderDashboard();
     });
-    Promise.all([loadScheduleStrengthReport(), firstRenderReady]).then(() => {
+    firstRenderReady.then(loadScheduleStrengthReport).then(() => {
       if (state.page === 'dashboard') renderDashboard();
     });
-    Promise.all([loadTopRookies(), firstRenderReady]).then(() => {
+    firstRenderReady.then(loadTopRookies).then(() => {
       if (state.page === 'dashboard') renderDashboard();
     });
-    loadRealStandings().then(() => {
+    firstRenderReady.then(loadRealStandings).then(() => {
       if (state.page === 'simulator') renderSimulator();
     });
 }
@@ -1111,6 +1111,8 @@ function renderWalletWidget() {
 }
 
 async function initWallet() {
+  // Wait until loadLiveWeek has reached the backend (it may be waking up).
+  await firstRenderReady;
   await refreshWallet();
   const daily = await apiPost('/wallet/daily-bonus');
   if (daily) state.wallet.balance = daily.balance;
@@ -1119,7 +1121,6 @@ async function initWallet() {
   renderWalletWidget();
   // Prices/free-issue badges on the dashboard's magazine strip depend on
   // wallet data that just arrived asynchronously — refresh it in place.
-  await firstRenderReady;
   if (state.page === 'dashboard') renderDashboard();
 }
 
