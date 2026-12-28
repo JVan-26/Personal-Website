@@ -149,7 +149,7 @@ async function authSignup(email, password) {
   // Firebase's own minimum is 6; keep this app's existing 8-character rule.
   if (password.length < 8) throw { code: 'auth/weak-password' };
   const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
-  await userRef(cred.user.uid).set(snapshotLocalData());
+  await userRef(cred.user.uid).set({ ...snapshotLocalData(), account_email: cred.user.email });
   return cred.user;
 }
 
@@ -169,7 +169,9 @@ async function pullUserData(user) {
 async function pushUserData() {
   const user = fbAuth.currentUser;
   if (!user) return;
-  await userRef(user.uid).set(snapshotLocalData());
+  // account_email lets the owner tell records apart in the Firebase console;
+  // applyLocalData ignores it because it isn't a synced localStorage key.
+  await userRef(user.uid).set({ ...snapshotLocalData(), account_email: user.email });
 }
 
 async function authLogout() {
@@ -223,7 +225,20 @@ function setAuthMode(mode) {
   renderAuthScreen();
 }
 
-function renderAuthScreen(errorMsg = '') {
+async function sendPasswordReset() {
+  const email = document.getElementById('auth-email').value.trim();
+  if (!email) { renderAuthScreen('Type your email above, then click "Forgot password?" again.'); return; }
+  try {
+    await fbAuth.sendPasswordResetEmail(email);
+  } catch (e) {
+    if (e && e.code !== 'auth/user-not-found') { renderAuthScreen(authErrorMessage(e), '', email); return; }
+  }
+  // Same message whether or not the account exists, so the form can't be
+  // used to check which emails have accounts.
+  renderAuthScreen('', `If an account exists for ${escapeAttr(email)}, a password reset link is on its way. Check your inbox and spam folder.`, email);
+}
+
+function renderAuthScreen(errorMsg = '', infoMsg = '', emailValue = '') {
   const el = document.getElementById('auth-overlay');
   const isSignup = authMode === 'signup';
   el.innerHTML = `
@@ -237,11 +252,13 @@ function renderAuthScreen(errorMsg = '') {
         ? "Create an account to save your picks, badges, and progress to the cloud."
         : 'Welcome back — log in to restore your saved picks and badges.'}</div>
       <form id="auth-form" onsubmit="event.preventDefault(); handleAuthSubmit();">
-        <input type="email" id="auth-email" class="auth-input" placeholder="Email" autocomplete="username" required>
+        <input type="email" id="auth-email" class="auth-input" placeholder="Email" autocomplete="username" value="${escapeAttr(emailValue)}" required>
         <input type="password" id="auth-password" class="auth-input" placeholder="Password (min. 8 characters)" autocomplete="${isSignup ? 'new-password' : 'current-password'}" required>
         ${errorMsg ? `<div class="auth-error">${errorMsg}</div>` : ''}
+        ${infoMsg ? `<div class="auth-info">${infoMsg}</div>` : ''}
         <button type="submit" class="auth-submit-btn" id="auth-submit-btn">${isSignup ? 'Create Account' : 'Log In'}</button>
       </form>
+      ${!isSignup ? `<button type="button" class="auth-forgot-link" onclick="sendPasswordReset()">Forgot password?</button>` : ''}
       ${isSignup ? `<div class="auth-footnote">Your current picks, badges, and Draft Capital on this browser will become this account's saved data.</div>` : ''}
     </div>
   `;
