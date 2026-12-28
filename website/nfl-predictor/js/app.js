@@ -4472,8 +4472,8 @@ function renderSuperBowlPathCard(bracket) {
   const sb = bracket.superBowl;
   const afcSeed = Object.values(bracket.AFC.seeds).find(s => s.team === sb.afc);
   const nfcSeed = Object.values(bracket.NFC.seeds).find(s => s.team === sb.nfc);
-  const afcPath = buildRealPath(sb.afc) || [];
-  const nfcPath = buildRealPath(sb.nfc) || [];
+  const afcPath = buildRealPath(sb.afc, bracket) || [];
+  const nfcPath = buildRealPath(sb.nfc, bracket) || [];
   const roundIcon = { 'Wild Card': '🏈', 'Divisional': '⚔️', 'Conference Championship': '🔥' };
 
   function half(team, seed, path, confLabel) {
@@ -4679,8 +4679,12 @@ function renderPlayoffBracket(bracket) {
 
 // Reconstructs a team's real journey through the already-simulated bracket —
 // same source of truth as the bracket display itself, so this can't diverge.
-function buildRealPath(team) {
-  const bracket = REAL_PLAYOFF_BRACKET_CACHE;
+// The team's own chance to win a matchup, from the winner's confidence.
+function pathPct(conf, won) {
+  return conf == null ? '' : ` · ${won ? conf : 100 - conf}% to win`;
+}
+
+function buildRealPath(team, bracket = REAL_PLAYOFF_BRACKET_CACHE) {
   if (!bracket) return null;
   const cr = Object.values(bracket.AFC.seeds).some(s => s.team === team) ? bracket.AFC : bracket.NFC;
   const seedObj = Object.values(cr.seeds).find(s => s.team === team);
@@ -4695,7 +4699,7 @@ function buildRealPath(team) {
     const pair = cr.wcPairs[idx];
     const opp = pair.top.team === team ? pair.bot : pair.top;
     const won = cr.wcWinners[idx].team === team;
-    steps.push({ round: 'Wild Card', outcome: `${won ? 'Beat' : 'Lost to'} #${opp.seed} ${opp.team}` });
+    steps.push({ round: 'Wild Card', outcome: `${won ? 'Beat' : 'Lost to'} #${opp.seed} ${opp.team}${pathPct(cr.wcConfidences[idx], won)}` });
     if (!won) return steps;
   }
 
@@ -4704,18 +4708,18 @@ function buildRealPath(team) {
   const divPair = cr.divPairs[divIdx];
   const divOpp = divPair.top.team === team ? divPair.bot : divPair.top;
   const divWon = cr.divWinners[divIdx].team === team;
-  steps.push({ round: 'Divisional', outcome: `${divWon ? 'Beat' : 'Lost to'} #${divOpp.seed} ${divOpp.team}` });
+  steps.push({ round: 'Divisional', outcome: `${divWon ? 'Beat' : 'Lost to'} #${divOpp.seed} ${divOpp.team}${pathPct(cr.divConfidences[divIdx], divWon)}` });
   if (!divWon) return steps;
 
   const otherDivWinner = cr.divWinners.find(w => w.team !== team);
   const confWon = cr.confChamp.team === team;
-  steps.push({ round: 'Conference Championship', outcome: `${confWon ? 'Beat' : 'Lost to'} #${otherDivWinner.seed} ${otherDivWinner.team}` });
+  steps.push({ round: 'Conference Championship', outcome: `${confWon ? 'Beat' : 'Lost to'} #${otherDivWinner.seed} ${otherDivWinner.team}${pathPct(cr.confChampConfidence, confWon)}` });
   if (!confWon) return steps;
 
   const sb = bracket.superBowl;
   const sbOpp = sb.afc === team ? sb.nfc : sb.afc;
   const sbWon = sb.winner === team;
-  steps.push({ round: 'Super Bowl LXI', outcome: `${sbWon ? 'Beat' : 'Lost to'} ${sbOpp}` });
+  steps.push({ round: 'Super Bowl LXI', outcome: `${sbWon ? 'Beat' : 'Lost to'} ${sbOpp}${pathPct(sb.confidence, sbWon)}` });
   return steps;
 }
 
@@ -7256,8 +7260,15 @@ async function computeRealPlayoffBracket() {
   const [AFC, NFC] = await Promise.all([simulateConference(seedsAFC), simulateConference(seedsNFC)]);
   const sbPred = await fetchLivePrediction(AFC.confChamp.team, NFC.confChamp.team);
   const winner = sbPred ? sbPred.pick : AFC.confChamp.team;
-  REAL_PLAYOFF_BRACKET_CACHE = { AFC, NFC, superBowl: { afc: AFC.confChamp.team, nfc: NFC.confChamp.team, winner, confidence: sbPred?.confidence }, standings };
-  return REAL_PLAYOFF_BRACKET_CACHE;
+  const bracket = { AFC, NFC, superBowl: { afc: AFC.confChamp.team, nfc: NFC.confChamp.team, winner, confidence: sbPred?.confidence }, standings };
+  // Only keep it for the rest of the visit if every prediction came back.
+  // A request that failed while the server was busy or waking up would
+  // otherwise leave blank percentages (and seed-order guesses for winners)
+  // stuck until a reload; fetchLivePrediction only caches successes, so the
+  // next visit to the page retries just the missing ones.
+  const confs = [AFC, NFC].flatMap(c => [...c.wcConfidences, ...c.divConfidences, c.confChampConfidence]);
+  if (sbPred && confs.every(c => c != null)) REAL_PLAYOFF_BRACKET_CACHE = bracket;
+  return bracket;
 }
 
 function renderConferenceBracket(conf, cr) {

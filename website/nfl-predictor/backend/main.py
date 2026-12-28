@@ -7,6 +7,8 @@ Run: venv/bin/uvicorn backend.main:app --port 3457 --reload
 
 import os
 import json
+import copy
+import functools
 import threading
 import asyncio
 import anyio
@@ -42,6 +44,46 @@ def _load(name):
             return None
         _cache[name] = pd.read_parquet(path)
     return _cache[name]
+
+
+# ─── Per-refresh response memo ───────────────────────────────────────────────
+# Several read-only endpoints (power rankings, team form, playoff DNA, ...)
+# recompute the same answer from the same data on every call. That's 2-6s
+# each on Render's free CPU, and a page load fires several at once (Gridiron
+# Times alone asks for power rankings four times), so they piled up to 25s+.
+# Their answers only change when the data refreshes, so remember them until
+# then: _data_generation is bumped by every refresh that swaps data in.
+_data_generation = 0
+_memo = {}
+_memo_locks = {}
+_memo_locks_guard = threading.Lock()
+
+
+def _bump_data_generation():
+    global _data_generation
+    _data_generation += 1
+
+
+def _memo_until_refresh(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        key = (fn.__name__, args, tuple(sorted(kwargs.items())))
+        gen = _data_generation
+        hit = _memo.get(key)
+        if hit and hit[0] == gen:
+            return copy.deepcopy(hit[1])
+        with _memo_locks_guard:
+            lock = _memo_locks.setdefault(key, threading.Lock())
+        # Concurrent identical requests wait for the first one's answer
+        # instead of all computing it at once.
+        with lock:
+            hit = _memo.get(key)
+            if hit and hit[0] == gen:
+                return copy.deepcopy(hit[1])
+            result = fn(*args, **kwargs)
+            _memo[key] = (gen, result)
+        return copy.deepcopy(result)
+    return wrapper
 
 
 # ─── Health ──────────────────────────────────────────────────────────────────
@@ -187,6 +229,7 @@ def _current_league_teams():
 
 
 @app.get('/api/power-rankings')
+@_memo_until_refresh
 def get_power_rankings():
     teams = _current_league_teams()
     teams.sort(key=lambda t: -t['elo'])
@@ -196,6 +239,7 @@ def get_power_rankings():
 
 
 @app.get('/api/elo-movers')
+@_memo_until_refresh
 def get_elo_movers(limit: int = 8):
     """Real Elo change from each team's second-most-recent completed game to
     their most-recent — i.e. how much their rating moved off their last
@@ -232,6 +276,7 @@ def get_elo_movers(limit: int = 8):
 
 
 @app.get('/api/team-strengths')
+@_memo_until_refresh
 def get_team_strengths(team: str = None):
     from backend.data.scores import get_team_scores
     from backend.data.features import normalize_team_abbr, denormalize_team_abbr
@@ -261,6 +306,7 @@ def get_team_strengths(team: str = None):
 
 
 @app.get('/api/team-form')
+@_memo_until_refresh
 def get_team_form():
     """Real recent-form (last 4 games) vs season-to-date comparison per team
     — the signal for "who's rising/falling". Both numbers already exist in
@@ -305,6 +351,7 @@ def get_team_form():
 
 
 @app.get('/api/playoff-dna')
+@_memo_until_refresh
 def get_playoff_dna():
     """Rank teams by a composite of real signals that have historically
     preceded playoff runs: Elo, point differential, and close-game record."""
@@ -402,6 +449,7 @@ def get_h2h(team: str, opponent: str, limit: int = 10):
 # ─── Coaches ─────────────────────────────────────────────────────────────────
 
 @app.get('/api/coaches')
+@_memo_until_refresh
 def get_coaches(season: int = None):
     df = _load('coach_records')
     if df is None:
@@ -631,6 +679,7 @@ def _bubble_score(seed):
 
 
 @app.get('/api/super-bowls')
+@_memo_until_refresh
 def get_super_bowls(count: int = 10):
     """Real Super Bowl results for the last `count` completed seasons."""
     from backend.data.features import denormalize_team_abbr
@@ -661,6 +710,7 @@ def get_super_bowls(count: int = 10):
 
 
 @app.get('/api/gotw')
+@_memo_until_refresh
 def get_game_of_the_week(season: int, week: int):
     """Game of the Week: a weighted composite of real signals — combined Elo
     strength, Elo closeness, division rivalry, playoff-bubble proximity,
@@ -1079,6 +1129,7 @@ def _refresh_schedule_data():
     # which takes over a minute on Render's free CPU.
     global _matchup_pipeline
     _matchup_pipeline = _build_matchup_pipeline()
+    _bump_data_generation()
 
 
 async def _schedule_refresh_loop():
@@ -1122,6 +1173,7 @@ def _refresh_player_data():
 
     _cache['weekly_player_stats'] = weekly_player_stats
     _cache['seasonal_rosters'] = seasonal_rosters
+    _bump_data_generation()
 
 
 PLAYER_DATA_REFRESH_TIMEOUT_SECONDS = 900  # pulls more data than the schedule refresh — same hang risk
