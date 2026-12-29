@@ -180,6 +180,8 @@ async function authLogout() {
   clearTimeout(_authSyncTimer);
   try { await pushUserData(); } catch (e) {}
   await fbAuth.signOut();
+  const lastEmail = localStorage.getItem('nfl_auth_email');
+  if (lastEmail) localStorage.setItem('nfl_last_login_email', lastEmail);
   localStorage.removeItem('nfl_auth_email');
   location.reload();
 }
@@ -260,7 +262,9 @@ function scheduleAuthSync() {
   _authSyncTimer = setTimeout(() => { pushUserData().catch(() => {}); }, 2000);
 }
 
-let authMode = 'signup'; // 'signup' | 'login'
+// Someone who has logged in on this browser before almost always wants Log In,
+// not Sign Up: typing an existing account into Sign Up just fails.
+let authMode = localStorage.getItem('nfl_last_login_email') ? 'login' : 'signup'; // 'signup' | 'login'
 
 function showAuthScreen() {
   const el = document.getElementById('auth-overlay');
@@ -287,6 +291,7 @@ async function sendPasswordReset() {
 }
 
 function renderAuthScreen(errorMsg = '', infoMsg = '', emailValue = '') {
+  if (!emailValue && authMode === 'login') emailValue = localStorage.getItem('nfl_last_login_email') || '';
   const el = document.getElementById('auth-overlay');
   const isSignup = authMode === 'signup';
   el.innerHTML = `
@@ -310,7 +315,7 @@ function renderAuthScreen(errorMsg = '', infoMsg = '', emailValue = '') {
       ${isSignup ? `<div class="auth-footnote">Your current picks, badges, and Draft Capital on this browser will become this account's saved data.</div>` : ''}
     </div>
   `;
-  document.getElementById('auth-email').focus();
+  document.getElementById(emailValue ? 'auth-password' : 'auth-email').focus();
 }
 
 async function handleAuthSubmit() {
@@ -329,9 +334,15 @@ async function handleAuthSubmit() {
       await pullUserData(user);
     }
   } catch (e) {
-    renderAuthScreen(authErrorMessage(e));
+    if (authMode === 'signup' && e && e.code === 'auth/email-already-in-use') {
+      authMode = 'login';
+      renderAuthScreen('', 'That email already has an account, so this is the Log In tab. Enter your password to log in.', email);
+      return;
+    }
+    renderAuthScreen(authErrorMessage(e), '', email);
     return;
   }
+  localStorage.setItem('nfl_last_login_email', email);
 
   document.getElementById('auth-overlay').style.display = 'none';
   startApp();
