@@ -203,6 +203,54 @@ async function restoreSession() {
   return user.email;
 }
 
+function toggleChangePasswordForm() {
+  const form = document.getElementById('change-pw-form');
+  const open = form.style.display === 'none';
+  form.style.display = open ? 'block' : 'none';
+  document.getElementById('change-pw-toggle').textContent = open ? 'Cancel' : 'Change Password';
+  document.getElementById('change-pw-msg').innerHTML = '';
+  form.reset();
+  if (open) document.getElementById('change-pw-current').focus();
+}
+
+async function submitChangePassword() {
+  const current = document.getElementById('change-pw-current').value;
+  const next = document.getElementById('change-pw-new').value;
+  const confirm = document.getElementById('change-pw-confirm').value;
+  const msg = document.getElementById('change-pw-msg');
+  const btn = document.getElementById('change-pw-submit');
+  const show = (cls, text) => { msg.innerHTML = `<div class="${cls}">${text}</div>`; };
+
+  if (next.length < 8) return show('auth-error', 'New password must be at least 8 characters.');
+  if (next !== confirm) return show('auth-error', "The new passwords don't match.");
+  if (next === current) return show('auth-error', 'The new password is the same as the current one.');
+  const user = fbAuth.currentUser;
+  if (!user) return show('auth-error', 'You are not logged in. Reload the page and log in again.');
+
+  btn.disabled = true;
+  btn.textContent = 'Updating...';
+  try {
+    // Firebase only lets a password change through after a recent sign-in,
+    // and asking for the current password also stops someone at an
+    // unattended, logged-in browser from taking over the account.
+    const cred = firebase.auth.EmailAuthProvider.credential(user.email, current);
+    await user.reauthenticateWithCredential(cred);
+    await user.updatePassword(next);
+    document.getElementById('change-pw-form').reset();
+    show('auth-info', 'Password updated. Use the new one next time you log in.');
+  } catch (e) {
+    const code = e && e.code;
+    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials') {
+      show('auth-error', 'Current password is incorrect.');
+    } else {
+      show('auth-error', authErrorMessage(e));
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Update Password';
+  }
+}
+
 let _authSyncTimer = null;
 // Debounced: saveState()/saveBadgeState() fire constantly (every pick, every
 // badge check) — syncing on every single call would hammer the database.
@@ -5728,6 +5776,21 @@ function renderSettings() {
           </div>
           <button class="filter-btn" onclick="authLogout()">Log Out</button>
         </div>
+        <div class="settings-row">
+          <div>
+            <div class="settings-label">Password</div>
+            <div class="settings-desc">Change the password you log in with.</div>
+          </div>
+          <button class="filter-btn" id="change-pw-toggle" onclick="toggleChangePasswordForm()">Change Password</button>
+        </div>
+        <form id="change-pw-form" class="change-pw-form" style="display:none" onsubmit="event.preventDefault(); submitChangePassword();">
+          <input type="email" class="auth-input" autocomplete="username" value="${escapeAttr(localStorage.getItem('nfl_auth_email') || '')}" style="display:none" readonly>
+          <input type="password" id="change-pw-current" class="auth-input" placeholder="Current password" autocomplete="current-password" required>
+          <input type="password" id="change-pw-new" class="auth-input" placeholder="New password (min. 8 characters)" autocomplete="new-password" required>
+          <input type="password" id="change-pw-confirm" class="auth-input" placeholder="Confirm new password" autocomplete="new-password" required>
+          <div id="change-pw-msg"></div>
+          <button type="submit" class="auth-submit-btn" id="change-pw-submit">Update Password</button>
+        </form>
       </div>
 
       <div class="settings-section">

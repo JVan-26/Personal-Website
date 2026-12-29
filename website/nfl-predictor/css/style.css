@@ -7333,3 +7333,9 @@ input:checked + .toggle-slider::before { transform: translateX(20px); }
   background: var(--slot-color, var(--accent));
   box-shadow: 0 0 6px 1px var(--slot-color, var(--accent));
 }
+
+.change-pw-form {
+  max-width: 360px;
+  padding: 4px 0 14px;
+}
+.change-pw-form .auth-submit-btn { margin-top: 2px; }
