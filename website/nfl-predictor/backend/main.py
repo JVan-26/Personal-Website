@@ -1172,6 +1172,18 @@ def _prewarm_memo():
         (get_coaches, {'season': None}),
         (get_super_bowls, {'count': 8}),
     ]
+    # Game of the Week for the current week, worked out the same way the
+    # frontend's determineCurrentWeek does (first regular-season week with an
+    # unfinished game), so the dashboard's /gotw request is already answered.
+    try:
+        sched = _load('schedules')
+        season = int(sched['season'].max())
+        reg = sched[(sched['season'] == season) & (sched['game_type'] == 'REG') & sched['gameday'].notna()]
+        unfinished = reg[reg['home_score'].isna() | reg['away_score'].isna()]
+        week = int(unfinished['week'].min()) if len(unfinished) else int(reg['week'].max())
+        calls.append((get_game_of_the_week, {'season': season, 'week': week}))
+    except Exception as e:
+        _log_refresh(f'[prewarm] current week lookup failed: {e}')
     for fn, kwargs in calls:
         try:
             fn(**kwargs)

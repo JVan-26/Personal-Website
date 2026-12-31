@@ -739,16 +739,33 @@ async function loadLiveWeek() {
 // Game of the Week — computed server-side (playoff-rematch detection needs
 // last season's full bracket, easier to reason about in pandas). Depends on
 // LIVE_GAMES already being populated, so call after loadLiveWeek() resolves.
+let LIVE_GOTW_FAILED = false;
+
 async function loadLiveGotw() {
   if (!LIVE_GAMES.length) { LIVE_GOTW = null; LIVE_GOTW_REASON = null; return; }
-  const res = await apiFetch(`/gotw?season=2026&week=${LIVE_WEEK_NUM}`);
-  if (!res) { LIVE_GOTW = null; LIVE_GOTW_REASON = null; return; }
+  let res = null;
+  for (let attempt = 1; attempt <= 3 && !res; attempt++) {
+    res = await apiFetch(`/gotw?season=2026&week=${LIVE_WEEK_NUM}`);
+    if (!res && attempt < 3) await new Promise(r => setTimeout(r, 5000));
+  }
+  if (!res) { LIVE_GOTW = null; LIVE_GOTW_REASON = null; LIVE_GOTW_FAILED = true; return; }
   const game = LIVE_GAMES.find(g =>
     (g.home === res.home_team && g.away === res.away_team) ||
     (g.home === res.away_team && g.away === res.home_team)
   );
   LIVE_GOTW = game || null;
   LIVE_GOTW_REASON = game ? res.reason : null;
+  LIVE_GOTW_FAILED = !game;
+}
+
+// What the dashboard's Game of the Week card shows. Never the mock slate's
+// game once real games are loaded: a placeholder while the server's pick is
+// on its way, and the favorite team's real game if the pick can't be had.
+function dashboardGotw() {
+  if (LIVE_GOTW) return LIVE_GOTW;
+  if (!LIVE_GAMES.length) return MOCK_GAMES.find(g => g.id === GAME_OF_WEEK_ID);
+  if (!LIVE_GOTW_FAILED) return null;
+  return LIVE_GAMES.find(g => g.home === state.favoriteTeam || g.away === state.favoriteTeam) || LIVE_GAMES[0];
 }
 
 // Real injury reports (most recent published week — currently Super Bowl LX,
@@ -1017,9 +1034,16 @@ function startApp() {
     initWallet();
     liveWeek.then(async () => {
       await loadLiveGotw();
-      gradeNewlyFinishedPicks();
-      await backfillPickLogWeeks();
-      await catchUpOrphanedPicks();
+      // Show the real Game of the Week right away; the pick bookkeeping
+      // below can take a while (or fail) and used to hold this render back.
+      if (state.page === 'dashboard') renderDashboard();
+      try {
+        gradeNewlyFinishedPicks();
+        await backfillPickLogWeeks();
+        await catchUpOrphanedPicks();
+      } catch (e) {
+        console.error('pick bookkeeping failed', e);
+      }
       buildTicker();
       renderSidebar();
       if (state.page === 'dashboard') renderDashboard();
@@ -1524,7 +1548,7 @@ function renderSidebarScores() {
 function renderDashboard() {
   const el = document.getElementById('page-dashboard');
 
-  const gotw = LIVE_GOTW || MOCK_GAMES.find(g => g.id === GAME_OF_WEEK_ID);
+  const gotw = dashboardGotw();
   const weekLabel = LIVE_GAMES.length ? (LIVE_WEEK_LABEL || 'This Week') : MOCK_WEEK.label;
 
   el.innerHTML = `
@@ -1545,7 +1569,7 @@ function renderDashboard() {
     ${renderMagazineStrip()}
     ${renderAppUpdatesFeed()}
     ${sectionHeader('🏆 Game of the Week')}
-    ${renderGOTW(gotw)}
+    ${gotw ? renderGOTW(gotw) : `<div class="card gotw-card"><div class="gotw-inner"><div class="gotw-label">⭐ Game of the Week</div><div style="padding:18px 0;color:var(--text-muted);font-size:13px;text-align:center">Picking this week's Game of the Week...</div></div></div>`}
     ${sectionHeader('🔭 This Week at a Glance')}
     <div class="glance-row">
       ${renderConfidenceBreakdown()}
