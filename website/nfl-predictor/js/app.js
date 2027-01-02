@@ -703,7 +703,31 @@ function showServerWakingMessage() {
   }
 }
 
+// True once loadLiveWeek has finished, whether or not it got real games.
+let LIVE_WEEK_SETTLED = false;
+
+// The games every view should show: the real week once it's loaded, nothing
+// while it's still loading (views show a loading state instead), and the
+// MOCK_GAMES slate only as a last resort if the real week never loaded.
+function currentGames() {
+  if (LIVE_GAMES.length) return LIVE_GAMES;
+  return LIVE_WEEK_SETTLED ? MOCK_GAMES : [];
+}
+
+function currentWeekLabel() {
+  if (LIVE_GAMES.length) return LIVE_WEEK_LABEL || 'This Week';
+  return LIVE_WEEK_SETTLED ? MOCK_WEEK.label : 'Loading this week...';
+}
+
 async function loadLiveWeek() {
+  try {
+    await loadLiveWeekData();
+  } finally {
+    LIVE_WEEK_SETTLED = true;
+  }
+}
+
+async function loadLiveWeekData() {
   let targetWeek = null;
   for (let attempt = 1; attempt <= LIVE_WEEK_MAX_ATTEMPTS; attempt++) {
     targetWeek = await determineCurrentWeek(CURRENT_SEASON);
@@ -763,7 +787,7 @@ async function loadLiveGotw() {
 // on its way, and the favorite team's real game if the pick can't be had.
 function dashboardGotw() {
   if (LIVE_GOTW) return LIVE_GOTW;
-  if (!LIVE_GAMES.length) return MOCK_GAMES.find(g => g.id === GAME_OF_WEEK_ID);
+  if (!LIVE_GAMES.length) return LIVE_WEEK_SETTLED ? MOCK_GAMES.find(g => g.id === GAME_OF_WEEK_ID) : null;
   if (!LIVE_GOTW_FAILED) return null;
   return LIVE_GAMES.find(g => g.home === state.favoriteTeam || g.away === state.favoriteTeam) || LIVE_GAMES[0];
 }
@@ -1092,7 +1116,7 @@ function buildTicker() {
   const inner = document.getElementById('ticker-inner');
   if (!inner) return;
 
-  const source = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const source = currentGames();
   const items = source.map(g => {
     const away = g.away, home = g.home;
     let statusText = '', cls = '';
@@ -1438,7 +1462,7 @@ function renderSidebar() {
   if (state.favoriteTeam) {
     const team = NFL_TEAMS[state.favoriteTeam];
     const nextGame = getNextGame(state.favoriteTeam);
-    let nextText = 'No upcoming game this week';
+    let nextText = currentGames().length ? 'No upcoming game this week' : 'Loading this week...';
     let pickText = '';
 
     if (nextGame) {
@@ -1506,7 +1530,7 @@ function renderSidebar() {
 function getNextGame(teamAbbr) {
   // Priority: live > upcoming > final. Prefer the real schedule once it's
   // loaded; only fall back to the mock slate before that (or off-season).
-  const source = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const source = currentGames();
   const live = source.find(g => g.status === 'live' && (g.away === teamAbbr || g.home === teamAbbr));
   if (live) return live;
   const upcoming = source.find(g => g.status === 'upcoming' && (g.away === teamAbbr || g.home === teamAbbr));
@@ -1516,9 +1540,13 @@ function getNextGame(teamAbbr) {
 
 function renderSidebarScores() {
   const container = document.getElementById('sidebar-scores-list');
-  const source = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const source = currentGames();
   const liveGames = source.filter(g => g.status === 'live');
 
+  if (!LIVE_GAMES.length && !LIVE_WEEK_SETTLED) {
+    container.innerHTML = `<div style="padding:6px 14px;font-size:11px;color:var(--text-muted)">Loading games...</div>`;
+    return;
+  }
   if (liveGames.length === 0) {
     container.innerHTML = `<div style="padding:6px 14px;font-size:11px;color:var(--text-muted)">No games live</div>`;
     return;
@@ -1549,7 +1577,7 @@ function renderDashboard() {
   const el = document.getElementById('page-dashboard');
 
   const gotw = dashboardGotw();
-  const weekLabel = LIVE_GAMES.length ? (LIVE_WEEK_LABEL || 'This Week') : MOCK_WEEK.label;
+  const weekLabel = currentWeekLabel();
 
   el.innerHTML = `
     <div class="dash-header-bar">
@@ -3350,7 +3378,7 @@ async function renderTeamCheckupPage() {
 }
 
 function renderHighConfidencePicks() {
-  const source = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const source = currentGames();
   const picks = [...source]
     .filter(g => g.status !== 'final')
     .sort((a, b) => b.prediction.confidence - a.prediction.confidence)
@@ -3405,7 +3433,7 @@ function renderUpsetRadar() {
         return (p.pick === g.home && p.homeElo < p.awayElo) ||
                (p.pick === g.away && p.awayElo < p.homeElo);
       })
-    : MOCK_GAMES.filter(g => g.upsetAlert);
+    : currentGames().filter(g => g.upsetAlert);
 
   if (upsets.length === 0) {
     return `<div class="radar-widget radar-empty-state"><div class="radar-screen radar-screen-small"><div class="radar-rings"></div><div class="radar-sweep"></div></div><div class="radar-empty-text">📡 No upset signals detected this week.</div></div>`;
@@ -3450,7 +3478,7 @@ function renderUpsetRadar() {
 
 // === MODEL CONFIDENCE BREAKDOWN ===
 function renderConfidenceBreakdown() {
-  const games = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const games = currentGames();
   const counts = { 'Lock': 0, 'Strong Pick': 0, 'Lean': 0, 'Toss-Up': 0 };
   games.forEach(g => { if (g.prediction && g.prediction.tier in counts) counts[g.prediction.tier]++; });
   const total = games.length || 1;
@@ -3513,7 +3541,7 @@ function renderEloMoversCard(movers) {
 
 // === RIVALRY WEEK SPOTLIGHT ===
 function renderRivalrySpotlight() {
-  const games = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const games = currentGames();
   const rivalries = games.filter(g => isDivisionGame(g.home, g.away));
   if (!rivalries.length) {
     return `<div class="gt-narrative" style="color:var(--text-muted)">No real division games on this week's slate.</div>`;
@@ -3682,7 +3710,7 @@ function renderInjuryWatch() {
   Object.values(byTeam).forEach(list => list.sort((a,b) => severityOrder[a.status] - severityOrder[b.status]));
 
   const teams = Object.keys(byTeam).sort();
-  const allGames = [...LIVE_GAMES, ...MOCK_GAMES];
+  const allGames = currentGames();
 
   return `
     ${isLive ? `<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">Real NFL injury reports — most recently published week (2026 reports begin once the season starts)</div>` : ''}
@@ -3954,14 +3982,14 @@ function renderPickRow(game) {
 function renderWeeklyPicks() {
   const el = document.getElementById('page-picks');
 
-  const source = LIVE_GAMES.length ? LIVE_GAMES : MOCK_GAMES;
+  const source = currentGames();
   const total = source.length;
   const finals = source.filter(g => g.status === 'final');
   // Real finals aren't graded — no pre-kickoff snapshot exists to grade against,
   // so a W-L record here would be fabricated. Mock games retain their scripted record.
   const correct = finals.filter(g => g.prediction.correct).length;
   const llmRecord = LIVE_GAMES.length ? 'Not graded' : `${correct}-${finals.length - correct}`;
-  const weekLabel = LIVE_GAMES.length ? (LIVE_WEEK_LABEL || 'This Week') : MOCK_WEEK.label;
+  const weekLabel = currentWeekLabel();
 
   el.innerHTML = `
     <div class="page-header">
@@ -4024,7 +4052,7 @@ function togglePicksSort() {
 }
 
 function renderWeeklyGamesFiltered() {
-  let games = LIVE_GAMES.length ? [...LIVE_GAMES] : [...MOCK_GAMES];
+  let games = [...currentGames()];
 
   // Filter
   if (state.picksFilter === 'fav' && state.favoriteTeam) {
@@ -8433,6 +8461,9 @@ function formatLiveTime(totalSeconds) {
 }
 
 function tickLiveGames() {
+  // Animates the mock slate's pretend live games — only meaningful when the
+  // mock slate is what's on screen (the real week never loaded).
+  if (currentGames() !== MOCK_GAMES) return;
   const liveGames = MOCK_GAMES.filter(g => g.status === 'live');
   if (!liveGames.length) return;
 
